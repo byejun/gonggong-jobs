@@ -77,6 +77,10 @@ def main():
     new = [j for j in jobs if j["id"] not in posted and j["reg"] >= recent]
 
     if "--mark-posted" in sys.argv:
+        # 게시한 글과 같은 목록을 기록하도록, 오늘 만든 글의 공고 목록을 우선 사용
+        made = ROOT / "out" / f"post_{t8}.ids.json"
+        if made.exists():
+            new = [{"id": i} for i in json.loads(made.read_text(encoding="utf-8"))]
         posted |= {j["id"] for j in new}
         posted &= {j["id"] for j in jobs} | {j["id"] for j in new}
         posted_path.write_text(json.dumps(sorted(posted)), encoding="utf-8")
@@ -126,6 +130,7 @@ def main():
     out = ROOT / "out"
     out.mkdir(exist_ok=True)
     (out / f"post_{t8}.html").write_text("\n".join(parts), encoding="utf-8")
+    (out / f"post_{t8}.ids.json").write_text(json.dumps([j["id"] for j in new]), encoding="utf-8")
     (out / f"post_{t8}.json").write_text(json.dumps({"title": head, "labels": labels, "new": len(new), "urgent": len(urgent)}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"제목: {head}\n라벨: {labels}\n새 공고 {len(new)}건, 마감 임박 {len(urgent)}건 → out/post_{t8}.html")
 
