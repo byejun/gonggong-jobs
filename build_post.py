@@ -50,16 +50,18 @@ def card(job, today):
     urgent = d is not None and d <= 2
     pos = " · ".join(job["positions"]) or "원문 확인"
     tags = " ".join(f"#{t}" for t in job["tags"])
-    return f"""
-<div style="{BOX};font-size:17px;line-height:1.6">
- <div style="font-size:14px;color:#555">{E(job['inst'])} · {E(job['etype'])}{(' · ' + E(tags)) if tags else ''}</div>
- <div style="font-size:19px;font-weight:bold;margin:4px 0">{E(job['title'])}</div>
- <div>🏢 {E(job['org'])}</div>
- <div>📍 근무지역: {E(area_text(job))}</div>
- <div>👤 채용: {E(pos)}</div>
- <div style="color:{'#c62828' if urgent else '#222'};font-weight:bold">⏰ 마감 {E(job['end'] or '-')} ({dday_text(d)})</div>
- <div style="margin-top:8px"><a href="{E(job['url'])}" style="{BTN}" target="_blank" rel="noopener">원문 공고 보기</a></div>
-</div>"""
+    return (f'<div class="gj"><p class="m">{E(job["inst"])} · {E(job["etype"])}{(" · " + E(tags)) if tags else ""}</p>'
+            f'<p class="t">{E(job["title"])}</p><p>🏢 {E(job["org"])}</p><p>📍 근무지역: {E(area_text(job))}</p>'
+            f'<p>👤 채용: {E(pos)}</p><p class="e{" u" if urgent else ""}">⏰ 마감 {E(job["end"] or "-")} ({dday_text(d)})</p>'
+            f'<a class="b" href="{E(job["url"])}" target="_blank" rel="noopener">원문 공고 보기</a></div>')
+
+
+# 글마다 한 번 넣는 꾸밈 (카드마다 반복하지 않아 글이 가벼워요)
+STYLE = ("<style>.gj{border:1px solid #d9dee5;border-radius:10px;padding:12px 16px;margin:12px 0;background:#fff;"
+         "font-size:17px;line-height:1.6}.gj p{margin:2px 0}.gj .m{font-size:14px;color:#555}"
+         ".gj .t{font-size:19px;font-weight:bold;margin:4px 0}.gj .e{font-weight:bold}.gj .u{color:#c62828}"
+         ".gj .b{display:inline-block;margin-top:8px;padding:9px 16px;border-radius:8px;background:#1f5fbf;"
+         "color:#fff!important;text-decoration:none;font-weight:bold;font-size:16px}</style>")
 
 
 def main():
@@ -93,7 +95,7 @@ def main():
     head = f"{today.month}월 {today.day}일({WEEK[today.weekday()]}) 전국 공공기관 채용공고 새로 {len(new)}건"
     labels = ["공공일자리", "오늘의 채용공고"]  # 지역·직종 찾기는 검색 페이지가 맡아요
 
-    parts = [f"""<div style="font-size:17px;line-height:1.7;color:#222">
+    parts = [STYLE + f"""<div style="font-size:17px;line-height:1.7;color:#222">
 <div style="{BOX};background:#f3f7fd">
  <b>{E(head)}</b><br>
  시·군·구청, 교육청, 국가기관, 공공기관이 나라일터에 올린 채용공고 중 <b>지금 지원할 수 있는 공고</b>만 모았어요.<br>
