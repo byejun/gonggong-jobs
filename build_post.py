@@ -57,7 +57,19 @@ def card(job, today):
 
 
 # 글마다 한 번 넣는 꾸밈 (카드마다 반복하지 않아 글이 가벼워요)
-STYLE = ("<style>.gj{border:1px solid #d9dee5;border-radius:10px;padding:12px 16px;margin:12px 0;background:#fff;"
+SIDO_COLOR = {  # 지역마다 다른 색 (흰 글씨가 잘 보이는 진한 색)
+    "서울": "#c62828", "경기": "#1565c0", "인천": "#00838f", "강원": "#2e7d32", "충북": "#6a1b9a",
+    "충남": "#ad1457", "대전": "#4527a0", "세종": "#283593", "전북": "#bf360c", "전남광주": "#33691e",
+    "경북": "#5d4037", "대구": "#827717", "경남": "#00695c", "부산": "#0d47a1", "울산": "#37474f",
+    "제주": "#e65100", "국외": "#455a64",
+}
+
+STYLE = ("<style>.rg{background:var(--c);color:#fff!important;font-size:23px;padding:10px 16px;border-radius:10px;"
+         "margin:32px 0 10px}.rg span{font-size:17px;background:rgba(255,255,255,.25);padding:2px 10px;"
+         "border-radius:999px;margin-left:6px}.chips a{display:inline-block;color:#fff!important;"
+         "text-decoration:none;font-weight:bold;padding:5px 12px;border-radius:999px;margin:4px 4px 0 0;font-size:16px}"
+         ".top{text-align:right;font-size:15px;margin:4px 0 0}"
+         ".gj{border:1px solid #d9dee5;border-left:6px solid var(--c,#1f5fbf);border-radius:10px;padding:12px 16px;margin:12px 0;background:#fff;"
          "font-size:17px;line-height:1.6}.gj p{margin:2px 0}.gj .m{font-size:14px;color:#555}"
          ".gj .t{font-size:19px;font-weight:bold;margin:4px 0}.gj .e{font-weight:bold}.gj .u{color:#c62828}"
          ".gj .b{display:inline-block;margin-top:8px;padding:9px 16px;border-radius:8px;background:#1f5fbf;"
@@ -103,7 +115,8 @@ def main():
 <div style="{BOX};background:#f3f7fd">
  <b>{E(head)}</b><br>
  시·군·구청, 교육청, 국가기관, 공공기관이 나라일터에 올린 채용공고 중 <b>지금 지원할 수 있는 공고</b>만 모았어요.<br>
- 오늘 새 공고: {' · '.join(f'{E(s)} {len(by_sido[s])}' for s in order) or '없음'}<br>
+ <span id="rlist">오늘 새 공고 (지역을 누르면 바로 이동):</span><br>
+ <span class="chips">{''.join(f'<a href="#r{n}" style="background:{SIDO_COLOR.get(s, "#455a64")}">{E(s)} {len(by_sido[s])}</a>' for n, s in enumerate(order)) or '없음'}</span><br>
  고용형태: {' · '.join(f'{E(k)} {v}' for k, v in et.most_common()) or '-'}<br>
  전체 {data['count']}건을 지역·직종별로 찾으려면 → <a href="{SEARCH_URL}" target="_blank" rel="noopener"><b>공공일자리 검색 페이지</b></a>
 </div>
@@ -111,9 +124,11 @@ def main():
  ⚠️ 급여, 근무시간, 자격요건, 제출서류는 기관마다 달라요. <b>지원 전에 꼭 '원문 공고 보기'로 확인</b>해 주세요.
  이 글은 {E(data['updated'])} 기준 자동 정리본이라 그 뒤 기관이 바꾼 내용은 반영되지 않았을 수 있어요.
 </div>"""]
-    for s in order:
-        parts.append(f'<h2 style="font-size:22px;border-left:6px solid #1f5fbf;padding-left:10px;margin-top:28px">{E(s)} ({len(by_sido[s])}건)</h2>')
+    for n, s in enumerate(order):
+        c = SIDO_COLOR.get(s, "#455a64")
+        parts.append(f'<div style="--c:{c}"><h2 id="r{n}" class="rg">📍 {E(s)} <span>{len(by_sido[s])}건</span></h2>')
         parts += [card(j, today) for j in sorted(by_sido[s], key=lambda j: j["end"] or "9999")]
+        parts.append('<p class="top"><a href="#rlist">▲ 지역 목록으로</a></p></div>')
     if urgent:
         uc = Counter(s for j in urgent for s in dict.fromkeys(a[0] for a in j["areas"]))
         links = " · ".join(
