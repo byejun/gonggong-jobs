@@ -3,7 +3,10 @@ name: 매일 공고 갱신
 on:
   schedule:
     - cron: "30 21 * * *"   # 매일 06:30 (한국시간)
-  workflow_dispatch:         # Actions 화면에서 직접 실행도 가능
+  push:
+    branches: [main]
+    paths: ["site/**"]       # PC에서 직접 갱신해 올렸을 때도 페이지 배포
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,25 +24,35 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: 공고 수집
+        if: github.event_name != 'push'
+        id: collect
+        continue-on-error: true   # 공공데이터포털 접속이 막혀도 어제 데이터로 페이지는 유지
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           TZ: Asia/Seoul
         run: python -u collect.py
       - name: 데이터 저장
+        if: github.event_name != 'push' && steps.collect.outcome == 'success'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add site/data/jobs.json data/detail_cache.json
           git diff --cached --quiet || git commit -m "공고 갱신 $(TZ=Asia/Seoul date +%F)"
+          git pull --rebase -q origin main
           git push
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+      - name: 수집 실패 알림
+        if: steps.collect.outcome == 'failure'
+        run: |
+          echo "::error::공고 수집 실패 — 어제 데이터로 페이지를 유지했어요"
+          exit 1

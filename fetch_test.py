@@ -39,15 +39,15 @@ def load_key():
 def call(path, key, **params):
     q = urllib.parse.urlencode({"serviceKey": key, **params})
     req = urllib.request.Request(f"{BASE}/{path}?{q}", headers={"User-Agent": "jobs-blog-test/0.1"})
-    for attempt in range(4):  # 잠깐 끊기는 인터넷·서버 오류는 몇 번 다시 시도
+    for attempt in range(6):  # 잠깐 끊기는 인터넷·서버 오류는 몇 번 다시 시도
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=60) as r:
                 raw = r.read().decode("utf-8", errors="replace")
             break
         except (OSError, http.client.HTTPException) as e:
-            if attempt == 3:
+            if attempt == 5:
                 raise SystemExit(f"연결 실패: {e}")
-            time.sleep(3 * (attempt + 1))
+            time.sleep(5 * (attempt + 1))
     try:
         root = ET.fromstring(raw)
     except ET.ParseError:

@@ -1,6 +1,7 @@
 .env
 __pycache__/
 out/
+logs/
 site/_post_preview.html
 data/narailteo_*.json
 data/jobs_*.json

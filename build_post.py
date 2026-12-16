@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
 KST = timezone(timedelta(hours=9))
-SEARCH_URL = "{SEARCH_URL}"  # 검색 페이지 주소가 정해지면 바꿔요
+SEARCH_URL = "https://byejun.github.io/gonggong-jobs/"
 BLOG_NAME = "오늘의 공공일자리"
 WEEK = "월화수목금토일"
 SIDO_ORDER = ["서울", "경기", "인천", "강원", "충북", "충남", "대전", "세종", "전북", "전남광주",
