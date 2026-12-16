@@ -1,0 +1,6 @@
+.env
+__pycache__/
+out/
+site/_post_preview.html
+data/narailteo_*.json
+data/jobs_*.json

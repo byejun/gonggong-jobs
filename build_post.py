@@ -1,0 +1,132 @@
+"""site/data/jobs.json 으로 오늘의 블로그 글(HTML)을 만들어요.
+
+    python build_post.py                 out/post_YYYYMMDD.html, out/post_YYYYMMDD.json(제목·라벨)
+    python build_post.py --mark-posted   글을 올린 뒤 실행: 오늘 소개한 공고를 '소개함'으로 기록
+
+글에 들어가는 사실은 모두 jobs.json(=API 값 그대로)에서만 가져와요.
+"""
+import html
+import json
+import sys
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parent
+KST = timezone(timedelta(hours=9))
+SEARCH_URL = "{SEARCH_URL}"  # 검색 페이지 주소가 정해지면 바꿔요
+BLOG_NAME = "오늘의 공공일자리"
+WEEK = "월화수목금토일"
+SIDO_ORDER = ["서울", "경기", "인천", "강원", "충북", "충남", "대전", "세종", "전북", "전남광주",
+              "경북", "대구", "경남", "부산", "울산", "제주", "국외"]
+
+E = html.escape
+BOX = "border:1px solid #d9dee5;border-radius:10px;padding:14px 16px;margin:12px 0;background:#fff"
+BTN = ("display:inline-block;padding:9px 16px;border-radius:8px;background:#1f5fbf;color:#fff;"
+       "text-decoration:none;font-weight:bold;font-size:16px")
+
+
+def dday(end, today):
+    if not end:
+        return None
+    return (date.fromisoformat(end) - today).days
+
+
+def dday_text(d):
+    if d is None:
+        return "마감일은 원문 확인"
+    return "오늘 마감" if d == 0 else f"마감 {d}일 남음"
+
+
+def area_text(job):
+    if not job["areas"]:
+        return "원문 확인"
+    return ", ".join(f"{s} {c}".strip() for s, c in job["areas"])
+
+
+def card(job, today):
+    d = dday(job["end"], today)
+    urgent = d is not None and d <= 2
+    pos = " · ".join(job["positions"]) or "원문 확인"
+    tags = " ".join(f"#{t}" for t in job["tags"])
+    return f"""
+<div style="{BOX};font-size:17px;line-height:1.6">
+ <div style="font-size:14px;color:#555">{E(job['inst'])} · {E(job['etype'])}{(' · ' + E(tags)) if tags else ''}</div>
+ <div style="font-size:19px;font-weight:bold;margin:4px 0">{E(job['title'])}</div>
+ <div>🏢 {E(job['org'])}</div>
+ <div>📍 근무지역: {E(area_text(job))}</div>
+ <div>👤 채용: {E(pos)}</div>
+ <div style="color:{'#c62828' if urgent else '#222'};font-weight:bold">⏰ 마감 {E(job['end'] or '-')} ({dday_text(d)})</div>
+ <div style="margin-top:8px"><a href="{E(job['url'])}" style="{BTN}" target="_blank" rel="noopener">원문 공고 보기</a></div>
+</div>"""
+
+
+def main():
+    data = json.loads((ROOT / "site" / "data" / "jobs.json").read_text(encoding="utf-8"))
+    today = datetime.now(KST).date()
+    t8 = today.strftime("%Y%m%d")
+    posted_path = ROOT / "data" / "posted.json"
+    posted = set(json.loads(posted_path.read_text(encoding="utf-8"))) if posted_path.exists() else set()
+    jobs = data["jobs"]
+
+    # 어제·오늘 등록분 중 아직 소개하지 않은 공고 (하루 빠져도 다음 날 글에 들어가도록 2일)
+    recent = (today - timedelta(days=2 if posted else 1)).isoformat()
+    new = [j for j in jobs if j["id"] not in posted and j["reg"] >= recent]
+
+    if "--mark-posted" in sys.argv:
+        posted |= {j["id"] for j in new}
+        posted &= {j["id"] for j in jobs} | {j["id"] for j in new}
+        posted_path.write_text(json.dumps(sorted(posted)), encoding="utf-8")
+        print(f"소개함으로 기록 {len(new)}건")
+        return
+
+    by_sido = defaultdict(list)
+    for j in new:
+        sidos = list(dict.fromkeys(s for s, _ in j["areas"])) or ["지역 원문 확인"]
+        for s in sidos:
+            by_sido[s].append(j)
+    order = [s for s in SIDO_ORDER if s in by_sido] + [s for s in by_sido if s not in SIDO_ORDER]
+
+    urgent = [j for j in jobs if (dday(j["end"], today) is not None and dday(j["end"], today) <= 2)]
+    et = Counter(j["etype"] for j in new)
+    head = f"{today.month}월 {today.day}일({WEEK[today.weekday()]}) 전국 공공기관 채용공고 새로 {len(new)}건"
+    labels = ["공공일자리", "오늘의 채용공고"]  # 지역·직종 찾기는 검색 페이지가 맡아요
+
+    parts = [f"""<div style="font-size:17px;line-height:1.7;color:#222">
+<div style="{BOX};background:#f3f7fd">
+ <b>{E(head)}</b><br>
+ 시·군·구청, 교육청, 국가기관, 공공기관이 나라일터에 올린 채용공고 중 <b>지금 지원할 수 있는 공고</b>만 모았어요.<br>
+ 오늘 새 공고: {' · '.join(f'{E(s)} {len(by_sido[s])}' for s in order) or '없음'}<br>
+ 고용형태: {' · '.join(f'{E(k)} {v}' for k, v in et.most_common()) or '-'}<br>
+ 전체 {data['count']}건을 지역·직종별로 찾으려면 → <a href="{SEARCH_URL}" target="_blank" rel="noopener"><b>공공일자리 검색 페이지</b></a>
+</div>
+<div style="{BOX};background:#fffbe6;font-size:15px">
+ ⚠️ 급여, 근무시간, 자격요건, 제출서류는 기관마다 달라요. <b>지원 전에 꼭 '원문 공고 보기'로 확인</b>해 주세요.
+ 이 글은 {E(data['updated'])} 기준 자동 정리본이라 그 뒤 기관이 바꾼 내용은 반영되지 않았을 수 있어요.
+</div>"""]
+    for s in order:
+        parts.append(f'<h2 style="font-size:22px;border-left:6px solid #1f5fbf;padding-left:10px;margin-top:28px">{E(s)} ({len(by_sido[s])}건)</h2>')
+        parts += [card(j, today) for j in sorted(by_sido[s], key=lambda j: j["end"] or "9999")]
+    if urgent:
+        uc = Counter(s for j in urgent for s in dict.fromkeys(a[0] for a in j["areas"]))
+        links = " · ".join(
+            f'<a href="{SEARCH_URL}?sido={quote(s)}&due=3" target="_blank" rel="noopener">{E(s)} {uc[s]}건</a>'
+            for s in SIDO_ORDER if s in uc)
+        parts.append(f'<h2 style="font-size:22px;border-left:6px solid #c62828;padding-left:10px;margin-top:28px">곧 마감되는 공고 (오늘~2일 안, 전국 {len(urgent)}건)</h2>'
+                     f'<div style="{BOX};font-size:17px">지역을 누르면 해당 지역의 마감 임박 공고만 볼 수 있어요.<br>{links}</div>')
+    parts.append(f"""<div style="{BOX};font-size:14px;color:#555;background:#f7f7f7">
+ 출처: {E(data['source'])} · 공공데이터 이용허락범위 제한 없음<br>
+ {BLOG_NAME}는 개인이 운영하는 정보 모음이며 인사혁신처·각 채용기관과 관련이 없어요.
+ 공고의 정확한 내용과 접수는 반드시 해당 기관의 원문 공고를 따라 주세요.
+</div></div>""")
+
+    out = ROOT / "out"
+    out.mkdir(exist_ok=True)
+    (out / f"post_{t8}.html").write_text("\n".join(parts), encoding="utf-8")
+    (out / f"post_{t8}.json").write_text(json.dumps({"title": head, "labels": labels, "new": len(new), "urgent": len(urgent)}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"제목: {head}\n라벨: {labels}\n새 공고 {len(new)}건, 마감 임박 {len(urgent)}건 → out/post_{t8}.html")
+
+
+if __name__ == "__main__":
+    main()

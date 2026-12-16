@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오늘의 공공일자리 검색 · 지역·직종별 공공기관 채용공고</title>
+<meta name="description" content="전국 시·군·구청, 교육청, 국가기관, 공공기관 채용공고를 지역·고용형태·직종별로 한 번에 찾아보세요. 매일 아침 갱신.">
+<style>
+:root{--blue:#1f5fbf;--red:#c62828;--line:#d9dee5;--bg:#f4f6f9}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:18px;line-height:1.6;color:#1d1d1f;background:var(--bg)}
+header{background:var(--blue);color:#fff;padding:18px 16px}
+header h1{margin:0;font-size:26px}
+header p{margin:4px 0 0;font-size:16px;opacity:.9}
+main{max-width:860px;margin:0 auto;padding:12px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+label.t{display:block;font-weight:bold;margin:10px 0 6px;font-size:17px}
+select,input[type=search]{width:100%;font-size:18px;padding:10px;border:2px solid var(--line);border-radius:8px;background:#fff}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font-size:17px;padding:8px 14px;border-radius:999px;border:2px solid var(--line);background:#fff;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:bold}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 2px 10px;flex-wrap:wrap}
+.count{font-size:20px;font-weight:bold}
+button.reset{font-size:16px;padding:8px 14px;border-radius:8px;border:2px solid var(--line);background:#fff;cursor:pointer}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.card .meta{font-size:15px;color:#555}
+.card h2{font-size:20px;margin:4px 0 6px;line-height:1.4}
+.card .end{font-weight:bold}
+.card .end.urgent{color:var(--red)}
+.card a.go{display:inline-block;margin-top:8px;padding:10px 18px;border-radius:8px;background:var(--blue);color:#fff;text-decoration:none;font-weight:bold}
+details{margin-top:6px;font-size:16px;color:#333}
+details summary{cursor:pointer;color:var(--blue)}
+.notice{font-size:15px;background:#fffbe6;border:1px solid #f0e2a0;border-radius:10px;padding:10px 12px;margin-bottom:12px}
+footer{max-width:860px;margin:0 auto;padding:16px 12px 40px;font-size:14px;color:#555}
+.more{display:block;width:100%;font-size:18px;padding:14px;border-radius:10px;border:2px solid var(--blue);background:#fff;color:var(--blue);font-weight:bold;cursor:pointer}
+@media (max-width:560px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+ <h1>오늘의 공공일자리 검색</h1>
+ <p>전국 시·군·구청 · 교육청 · 국가기관 · 공공기관 채용공고 · <span id="updated">불러오는 중…</span></p>
+</header>
+<main>
+ <div class="notice">⚠️ 급여·근무시간·자격요건은 기관마다 달라요. 지원 전에 꼭 <b>원문 공고</b>를 확인해 주세요.</div>
+ <div class="panel">
+  <div class="row">
+   <div><label class="t" for="sido">시·도</label><select id="sido"><option value="">전국</option></select></div>
+   <div><label class="t" for="city">시·군·구</label><select id="city"><option value="">전체</option></select></div>
+  </div>
+  <label class="t">기관</label><div class="chips" id="inst"></div>
+  <label class="t">고용형태</label><div class="chips" id="etype"></div>
+  <label class="t">하는 일 (제목 기준)</label><div class="chips" id="tags"></div>
+  <label class="t">마감</label><div class="chips" id="due"></div>
+  <label class="t" for="q">단어로 찾기</label><input type="search" id="q" placeholder="예: 운전, 조리, 충주, 우체국">
+ </div>
+ <div class="bar"><span class="count" id="count"></span><button class="reset" id="reset">조건 모두 지우기</button></div>
+ <div id="list"></div>
+ <button class="more" id="more" hidden>더 보기</button>
+</main>
+<footer>
+ 출처: <span id="source">인사혁신처 나라일터</span> · 공공데이터 이용허락범위 제한 없음<br>
+ 이 페이지는 개인이 운영하는 정보 모음이며 인사혁신처·각 채용기관과 관련이 없어요. 매일 아침 자동으로 갱신되며,
+ 갱신 뒤 기관이 바꾸거나 내린 공고는 다음 갱신 때 반영돼요. 공고의 정확한 내용과 접수는 반드시 해당 기관의 원문 공고를 따라 주세요.
+ 고용형태·하는 일 분류는 공고 제목에 들어 있는 단어로 자동으로 붙인 것이라 실제와 다를 수 있어요.
+</footer>
+<script>
+const SIDO_ORDER=["서울","경기","인천","강원","충북","충남","대전","세종","전북","전남광주","경북","대구","경남","부산","울산","제주","국외"];
+const INSTS=["지자체","교육청","국가기관","공공기관"];
+const ETYPES=["기간제","공무직","정규직","임기제·계약직","청원경찰","공무원","강사·교원","인턴","임원·간부","자원봉사","기타"];
+const TAGS=["운전","조리·급식","환경·미화","시설·경비","사무·행정","돌봄·복지","집배·물류","농림·축산","보건·의료","주차·단속"];
+const DUES=[["3","3일 안 마감"],["7","7일 안 마감"]];
+const S={sido:"",city:"",inst:new Set(),etype:new Set(),tags:new Set(),due:"",q:""};
+const PAGE=30;let JOBS=[],shown=PAGE;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const today=(()=>{const n=new Date(Date.now()+9*3600e3);return n.toISOString().slice(0,10)})();
+const dday=e=>e?Math.round((Date.parse(e)-Date.parse(today))/864e5):null;
+const ddayText=d=>d===null?"마감일은 원문 확인":d===0?"오늘 마감":`${d}일 남음`;
+
+function chips(el,items,set,single){
+  el.innerHTML=items.map(([v,t])=>`<button class="chip" type="button" data-v="${esc(v)}" aria-pressed="false">${esc(t)}</button>`).join("");
+  el.onclick=e=>{const b=e.target.closest(".chip");if(!b)return;const v=b.dataset.v;
+    if(single){S.due=S.due===v?"":v}else{set.has(v)?set.delete(v):set.add(v)}
+    sync();render(true)};
+}
+function sync(){
+  for(const [id,set] of [["inst",S.inst],["etype",S.etype],["tags",S.tags]])
+    $(id).querySelectorAll(".chip").forEach(b=>b.setAttribute("aria-pressed",set.has(b.dataset.v)));
+  $("due").querySelectorAll(".chip").forEach(b=>b.setAttribute("aria-pressed",S.due===b.dataset.v));
+  $("sido").value=S.sido;$("q").value=S.q;fillCity();$("city").value=S.city;
+  const p=new URLSearchParams();
+  if(S.sido)p.set("sido",S.sido);if(S.city)p.set("city",S.city);
+  for(const k of ["inst","etype","tags"])if(S[k].size)p.set(k,[...S[k]].join(","));
+  if(S.due)p.set("due",S.due);if(S.q)p.set("q",S.q);
+  history.replaceState(null,"",p.toString()?"?"+p:location.pathname);
+}
+function fillCity(){
+  const cities=[...new Set(JOBS.flatMap(j=>j.areas.filter(a=>a[0]===S.sido&&a[1]).map(a=>a[1])))].sort((a,b)=>a.localeCompare(b,"ko"));
+  $("city").innerHTML=`<option value="">전체</option>`+cities.map(c=>`<option>${esc(c)}</option>`).join("");
+  $("city").disabled=!S.sido;
+  if(!cities.includes(S.city))S.city="";
+}
+function match(j){
+  if(S.sido&&!j.areas.some(a=>a[0]===S.sido&&(!S.city||a[1]===S.city)))return false;
+  if(S.inst.size&&!S.inst.has(j.inst))return false;
+  if(S.etype.size&&!S.etype.has(j.etype))return false;
+  if(S.tags.size&&!j.tags.some(t=>S.tags.has(t)))return false;
+  if(S.due){const d=dday(j.end);if(d===null||d>+S.due)return false}
+  if(S.q){const hay=(j.title+" "+j.org+" "+j.positions.join(" ")+" "+j.areas.flat().join(" ")).toLowerCase();
+    if(!S.q.toLowerCase().split(/\s+/).filter(Boolean).every(w=>hay.includes(w)))return false}
+  return true;
+}
+function card(j){
+  const d=dday(j.end),area=j.areas.length?j.areas.map(a=>(a[0]+" "+a[1]).trim()).join(", "):"원문 확인";
+  return `<article class="card">
+   <div class="meta">${esc(j.inst)} · ${esc(j.etype)}${j.tags.length?" · "+j.tags.map(t=>"#"+esc(t)).join(" "):""} · 등록 ${esc(j.reg)}</div>
+   <h2>${esc(j.title)}</h2>
+   <div>🏢 ${esc(j.org)}</div>
+   <div>📍 ${esc(area)}</div>
+   <div>👤 ${esc(j.positions.join(" · ")||"원문 확인")}</div>
+   <div class="end ${d!==null&&d<=2?"urgent":""}">⏰ 마감 ${esc(j.end||"-")} (${ddayText(d)})</div>
+   ${j.summary?`<details><summary>기관이 적은 공고 내용 보기</summary>${esc(j.summary)}${j.summary.length>=400?"…":""}</details>`:""}
+   <a class="go" href="${esc(j.url)}" target="_blank" rel="noopener">원문 공고 보기</a>
+  </article>`;
+}
+function render(reset){
+  if(reset)shown=PAGE;
+  const hit=JOBS.filter(j=>dday(j.end)===null||dday(j.end)>=0).filter(match);
+  $("count").textContent=`${hit.length.toLocaleString()}건`;
+  $("list").innerHTML=hit.slice(0,shown).map(card).join("")||`<div class="panel">조건에 맞는 공고가 없어요. 조건을 줄여 보세요.</div>`;
+  $("more").hidden=hit.length<=shown;
+}
+async function init(){
+  const r=await fetch("data/jobs.json",{cache:"no-store"});const d=await r.json();JOBS=d.jobs;
+  $("updated").textContent=`${d.updated} 갱신`;$("source").textContent=d.source;
+  const sidos=new Set(JOBS.flatMap(j=>j.areas.map(a=>a[0])));
+  $("sido").innerHTML=`<option value="">전국</option>`+SIDO_ORDER.filter(s=>sidos.has(s)).map(s=>`<option>${s}</option>`).join("");
+  chips($("inst"),INSTS.map(v=>[v,v]),S.inst);chips($("etype"),ETYPES.map(v=>[v,v]),S.etype);
+  chips($("tags"),TAGS.map(v=>[v,v]),S.tags);chips($("due"),DUES,null,true);
+  const p=new URLSearchParams(location.search);
+  S.sido=p.get("sido")||"";S.city=p.get("city")||"";S.due=p.get("due")||"";S.q=p.get("q")||"";
+  for(const k of ["inst","etype","tags"])(p.get(k)||"").split(",").filter(Boolean).forEach(v=>S[k].add(v));
+  $("sido").onchange=e=>{S.sido=e.target.value;S.city="";sync();render(true)};
+  $("city").onchange=e=>{S.city=e.target.value;sync();render(true)};
+  let t;$("q").oninput=e=>{clearTimeout(t);t=setTimeout(()=>{S.q=e.target.value.trim();sync();render(true)},250)};
+  $("reset").onclick=()=>{Object.assign(S,{sido:"",city:"",due:"",q:""});S.inst.clear();S.etype.clear();S.tags.clear();sync();render(true)};
+  $("more").onclick=()=>{shown+=PAGE;render()};
+  sync();render(true);
+}
+init().catch(()=>{$("list").innerHTML=`<div class="panel">공고를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</div>`});
+</script>
+</body>
+</html>
