@@ -109,7 +109,10 @@ def main():
     urgent = [j for j in jobs if (dday(j["end"], today) is not None and dday(j["end"], today) <= 2)]
     et = Counter(j["etype"] for j in new)
     head = f"{today.month}월 {today.day}일({WEEK[today.weekday()]}) 전국 공공기관 채용공고 새로 {len(new)}건"
-    labels = ["공공일자리", "오늘의 채용공고"]  # 지역·직종 찾기는 검색 페이지가 맡아요
+    labels = ["공공일자리", "오늘의 채용공고"] + [s for s in order if s != "지역 원문 확인"]  # 지역 라벨: 블로그 안 지역별 모아보기
+    multi = sum(len(by_sido[s]) for s in order) - len(new)
+    multi_note = (f'<br>※ 근무지가 여러 지역인 공고는 해당 지역마다 실어서, 지역별 건수를 더하면 {len(new) + multi}건으로 '
+                  f'새 공고 수({len(new)}건)보다 많아요.') if multi > 0 else ""
 
     parts = [STYLE + f"""<div style="font-size:17px;line-height:1.7;color:#222">
 <div style="{BOX};background:#f3f7fd">
@@ -117,7 +120,7 @@ def main():
  시·군·구청, 교육청, 국가기관, 공공기관이 나라일터에 올린 채용공고 중 <b>지금 지원할 수 있는 공고</b>만 모았어요.<br>
  <span id="rlist">오늘 새 공고 (지역을 누르면 바로 이동):</span><br>
  <span class="chips">{''.join(f'<a href="#r{n}" style="background:{SIDO_COLOR.get(s, "#455a64")}">{E(s)} {len(by_sido[s])}</a>' for n, s in enumerate(order)) or '없음'}</span><br>
- 고용형태: {' · '.join(f'{E(k)} {v}' for k, v in et.most_common()) or '-'}<br>
+ 고용형태: {' · '.join(f'{E(k)} {v}' for k, v in et.most_common()) or '-'}{multi_note}<br>
  전체 {data['count']}건을 지역·직종별로 찾으려면 → <a href="{SEARCH_URL}" target="_blank" rel="noopener"><b>공공일자리 검색 페이지</b></a>
 </div>
 <div style="{BOX};background:#fffbe6;font-size:15px">
