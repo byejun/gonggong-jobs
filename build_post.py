@@ -1,6 +1,6 @@
 """site/data/jobs.json 으로 오늘의 블로그 글(HTML)을 만들어요.
 
-    python build_post.py                 out/post_YYYYMMDD.html, out/post_YYYYMMDD.json(제목·라벨)
+    python build_post.py                 out/post_YYYYMMDD.html, out/post_YYYYMMDD.json(제목·검색 설명·글 주소·라벨)
     python build_post.py --mark-posted   글을 올린 뒤 실행: 오늘 소개한 공고를 '소개함'으로 기록
 
 글에 들어가는 사실은 모두 jobs.json(=API 값 그대로)에서만 가져와요.
@@ -109,6 +109,11 @@ def main():
     urgent = [j for j in jobs if (dday(j["end"], today) is not None and dday(j["end"], today) <= 2)]
     et = Counter(j["etype"] for j in new)
     head = f"{today.month}월 {today.day}일({WEEK[today.weekday()]}) 전국 공공기관 채용공고 새로 {len(new)}건"
+    # 검색에 걸리도록 제목에 많이 나온 고용형태를 붙여요 (앞부분 날짜는 중복 게시 확인에 쓰이니 그대로 둬요)
+    top_types = [k for k, _ in et.most_common() if k != "기타"][:3]
+    title = f"{today.month}월 {today.day}일({WEEK[today.weekday()]}) 전국 공공기관 채용공고 {len(new)}건" + (f": {', '.join(top_types)}" if top_types else "")
+    # 블로거 '검색 설명'은 150바이트(한글 약 50자)까지만 저장돼요
+    desc = f"{today.month}월 {today.day}일 새로 올라온 전국 시군구청, 교육청, 공공기관 채용공고 {len(new)}건 지역별 정리."
     labels = ["공공일자리", "오늘의 채용공고"] + [s for s in order if s != "지역 원문 확인"]  # 지역 라벨: 블로그 안 지역별 모아보기
     multi = sum(len(by_sido[s]) for s in order) - len(new)
     multi_note = (f'<br>※ 근무지가 여러 지역인 공고는 해당 지역마다 실어서, 지역별 건수를 더하면 {len(new) + multi}건으로 '
@@ -149,8 +154,8 @@ def main():
     out.mkdir(exist_ok=True)
     (out / f"post_{t8}.html").write_text("\n".join(parts), encoding="utf-8")
     (out / f"post_{t8}.ids.json").write_text(json.dumps([j["id"] for j in new]), encoding="utf-8")
-    (out / f"post_{t8}.json").write_text(json.dumps({"title": head, "labels": labels, "new": len(new), "urgent": len(urgent)}, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"제목: {head}\n라벨: {labels}\n새 공고 {len(new)}건, 마감 임박 {len(urgent)}건 → out/post_{t8}.html")
+    (out / f"post_{t8}.json").write_text(json.dumps({"title": title, "description": desc, "permalink": f"public-jobs-{today.isoformat()}", "labels": labels, "new": len(new), "urgent": len(urgent)}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"제목: {title}\n라벨: {labels}\n새 공고 {len(new)}건, 마감 임박 {len(urgent)}건 → out/post_{t8}.html")
 
 
 if __name__ == "__main__":
