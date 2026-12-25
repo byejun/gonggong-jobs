@@ -3,6 +3,9 @@ name: 매일 공고 갱신
 on:
   schedule:
     - cron: "30 21 * * *"   # 매일 06:30 (한국시간)
+    - cron: "30 23 * * *"   # 08:30 재시도 (오늘 데이터가 없을 때만 수집)
+    - cron: "30 1 * * *"    # 10:30 재시도
+    - cron: "30 4 * * *"    # 13:30 재시도
   push:
     branches: [main]
     paths: ["site/**"]       # PC에서 직접 갱신해 올렸을 때도 페이지 배포
@@ -28,8 +31,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: 오늘 데이터 확인
+        id: today
+        if: github.event_name == 'schedule'
+        run: |
+          today=$(TZ=Asia/Seoul date +%F)
+          if grep -q "\"updated\": \"$today" site/data/jobs.json; then
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            echo "오늘($today) 데이터가 이미 있어 재시도를 건너뛰어요"
+          fi
       - name: 공고 수집
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && steps.today.outputs.done != 'true'
         id: collect
         continue-on-error: true   # 공공데이터포털 접속이 막혀도 어제 데이터로 페이지는 유지
         env:
@@ -46,10 +58,13 @@ jobs:
           git pull --rebase -q origin main
           git push
       - uses: actions/configure-pages@v5
+        if: steps.today.outputs.done != 'true'
       - uses: actions/upload-pages-artifact@v4
+        if: steps.today.outputs.done != 'true'
         with:
           path: site
       - id: deploy
+        if: steps.today.outputs.done != 'true'
         uses: actions/deploy-pages@v4
       - name: 수집 실패 알림
         if: steps.collect.outcome == 'failure'
