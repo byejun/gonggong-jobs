@@ -7,11 +7,11 @@
 """
 import html
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
 KST = timezone(timedelta(hours=9))
@@ -22,9 +22,17 @@ SIDO_ORDER = ["서울", "경기", "인천", "강원", "충북", "충남", "대�
               "경북", "대구", "경남", "부산", "울산", "제주", "국외"]
 
 E = html.escape
-BOX = "border:1px solid #d9dee5;border-radius:10px;padding:14px 16px;margin:12px 0;background:#fff"
-BTN = ("display:inline-block;padding:9px 16px;border-radius:8px;background:#1f5fbf;color:#fff;"
-       "text-decoration:none;font-weight:bold;font-size:16px")
+TEACHER = re.compile(r"교원|교사|강사")  # collect.py 의 '교사·강사' 분류와 같은 기준
+
+# 제목에 넣을 직종: 공고 제목·채용직급에 그 단어가 그대로 있을 때만 써요 (같은 건수면 위에서부터)
+ROLES = [
+    ("집배원", r"집배원"), ("소포원", r"소포원"), ("조리실무사", r"조리실무사"), ("조리원", r"(?<!산후)조리원"),
+    ("환경미화원", r"환경미화원"), ("청사미화원", r"청사미화원"), ("사무보조", r"사무\s?보조"), ("행정실무사", r"행정실무사"),
+    ("시설관리", r"시설관리(?!공단)"), ("경비원", r"경비원"), ("청원경찰", r"청원경찰"), ("운전원", r"운전원"),
+    ("간호사", r"간호사"), ("간호조무사", r"간호조무사"), ("요양보호사", r"요양보호사"), ("사회복지사", r"사회복지사"),
+    ("상담사", r"상담사"), ("돌봄전담사", r"돌봄전담사"), ("영양사", r"영양사"), ("주차관리원", r"주차관리원"),
+    ("산불감시원", r"산불감시원"), ("안전요원", r"안전요원"),
+]
 
 
 def dday(end, today):
@@ -33,30 +41,78 @@ def dday(end, today):
     return (date.fromisoformat(end) - today).days
 
 
-def dday_text(d):
-    if d is None:
-        return "마감일은 원문 확인"
-    return "오늘 마감" if d == 0 else f"마감 {d}일 남음"
-
-
 def area_text(job):
     if not job["areas"]:
-        return "원문 확인"
+        return "지역은 원문 확인"
     return ", ".join(f"{s} {c}".strip() for s, c in job["areas"])
 
 
-def card(job, today):
-    d = dday(job["end"], today)
-    urgent = d is not None and d <= 2
-    pos = " · ".join(job["positions"]) or "원문 확인"
-    tags = " ".join(f"#{t}" for t in job["tags"])
-    return (f'<div class="gj"><p class="m">{E(job["inst"])} · {E(job["etype"])}{(" · " + E(tags)) if tags else ""}</p>'
-            f'<p class="t">{E(job["title"])}</p><p>🏢 {E(job["org"])}</p><p>📍 근무지역: {E(area_text(job))}</p>'
-            f'<p>👤 채용: {E(pos)}</p><p class="e{" u" if urgent else ""}">⏰ 마감 {E(job["end"] or "-")} ({dday_text(d)})</p>'
-            f'<a class="b" href="{E(job["url"])}" target="_blank" rel="noopener">원문 공고 보기</a></div>')
+def job_text(job):
+    return f"{job['title']} {' '.join(job['positions'])}"
 
 
-# 글마다 한 번 넣는 꾸밈 (카드마다 반복하지 않아 글이 가벼워요)
+def is_teacher(job):
+    return bool(TEACHER.search(job_text(job)))
+
+
+def org_text(job):
+    """기관 이름의 뒷부분만 (예: '과학기술정보통신부 … 오산우체국' → '오산우체국')"""
+    w = job["org"].split()
+    if len(w) > 1 and (len(w[-1]) < 5 or w[-1].endswith("사무국")):
+        return " ".join(w[-2:])
+    return w[-1] if w else "기관은 원문 확인"
+
+
+def short_title(job):
+    """앞의 연도와 뒤의 '채용 공고' 같은 말만 덜어 내요. 다른 말은 바꾸지 않아요."""
+    t = re.sub(r"\s*(신규|공개)?\s*(채용|모집|선발|초빙|임용)?\s*(시험)?\s*(시행)?\s*(계획)?\s*(재?공고문?|채용)\s*$", "", job["title"])
+    t = re.sub(r"^\s*20\d\d\s*(학년도|년도|년)\s*", "", t).strip()
+    return t if len(t) >= 4 else job["title"]
+
+
+def headcount(job):
+    """모든 직급의 인원이 적혀 있을 때만 합계를 내요."""
+    m = [re.search(r" (\d+)명$", p) for p in job["positions"]]
+    return sum(int(x[1]) for x in m) if m and all(m) else None
+
+
+def row(job, today):
+    d, n = dday(job["end"], today), headcount(job)
+    if d is None:
+        end = "마감일은 원문 확인"
+    else:
+        e = date.fromisoformat(job["end"])
+        end = f"{e.month}/{e.day}({WEEK[e.weekday()]}) 마감 · " + ("오늘까지" if d == 0 else f"{d}일 남음")
+    urgent = ' class="u"' if d is not None and d <= 3 else ""
+    return (f'<a class="jr" href="{E(job["url"])}" target="_blank" rel="noopener"><b>{E(short_title(job))}</b>'
+            f'<span>{E(org_text(job))} · {E(area_text(job))}</span>'
+            f'<span><em{urgent}>{end}</em> · {f"{n}명" if n else "인원은 원문 확인"} · {E(job["etype"])}</span></a>')
+
+
+def by_region(jobs):
+    g = defaultdict(list)
+    for j in jobs:
+        for s in dict.fromkeys(s for s, _ in j["areas"]) or ["지역 원문 확인"]:
+            g[s].append(j)
+    return {s: g[s] for s in [s for s in SIDO_ORDER if s in g] + [s for s in g if s not in SIDO_ORDER]}
+
+
+def regions_html(jobs, today):
+    return "".join(
+        f'<details class="rgn" style="--c:{SIDO_COLOR.get(s, "#455a64")}"><summary>{E(s)} <i>{len(js)}건</i></summary>'
+        + "".join(row(j, today) for j in sorted(js, key=lambda j: j["end"] or "9999")) + "</details>"
+        for s, js in by_region(jobs).items())
+
+
+def title_roles(general, teachers):
+    cnt = Counter(name for j in general for name, pat in ROLES if re.search(pat, job_text(j)))
+    names = [name for name, _ in ROLES]
+    top = sorted(cnt, key=lambda k: (-cnt[k], names.index(k)))[:3]
+    if any(re.search(r"기간제\s?교[사원]", job_text(j)) for j in teachers):
+        top.append("기간제교사")
+    return top
+
+
 SIDO_COLOR = {  # 지역마다 다른 색 (흰 글씨가 잘 보이는 진한 색)
     "서울": "#c62828", "경기": "#1565c0", "인천": "#00838f", "강원": "#2e7d32", "충북": "#6a1b9a",
     "충남": "#ad1457", "대전": "#4527a0", "세종": "#283593", "전북": "#bf360c", "전남광주": "#33691e",
@@ -64,16 +120,18 @@ SIDO_COLOR = {  # 지역마다 다른 색 (흰 글씨가 잘 보이는 진한 �
     "제주": "#e65100", "국외": "#455a64",
 }
 
-STYLE = ("<style>.rg{background:var(--c);color:#fff!important;font-size:23px;padding:10px 16px;border-radius:10px;"
-         "margin:32px 0 10px}.rg span{font-size:17px;background:rgba(255,255,255,.25);padding:2px 10px;"
-         "border-radius:999px;margin-left:6px}.chips a{display:inline-block;color:#fff!important;"
-         "text-decoration:none;font-weight:bold;padding:5px 12px;border-radius:999px;margin:4px 4px 0 0;font-size:16px}"
-         ".top{text-align:right;font-size:15px;margin:4px 0 0}"
-         ".gj{border:1px solid #d9dee5;border-left:6px solid var(--c,#1f5fbf);border-radius:10px;padding:12px 16px;margin:12px 0;background:#fff;"
-         "font-size:17px;line-height:1.6}.gj p{margin:2px 0}.gj .m{font-size:14px;color:#555}"
-         ".gj .t{font-size:19px;font-weight:bold;margin:4px 0}.gj .e{font-weight:bold}.gj .u{color:#c62828}"
-         ".gj .b{display:inline-block;margin-top:8px;padding:9px 16px;border-radius:8px;background:#1f5fbf;"
-         "color:#fff!important;text-decoration:none;font-weight:bold;font-size:16px}</style>")
+STYLE = """<style>.nw *{box-sizing:border-box}.nw{font-size:17px;line-height:1.55;color:#222}.nw h2{font-size:21px;margin:28px 0 8px}
+.nw .sum{background:#f3f7fd;border-radius:12px;padding:14px 16px}.nw .sum b{font-size:20px}
+.nw .jr{display:block;padding:12px 4px;border-bottom:1px solid #e3e7ec;color:#222!important;text-decoration:none!important}
+.nw .jr b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:18px;line-height:1.4;color:#174a96}
+.nw .jr span{display:block;font-size:15.5px;color:#444}.nw .jr em{font-style:normal;font-weight:bold}.nw .jr em.u{color:#c62828}
+.nw .rgn{border:1px solid #d9dee5;border-left:6px solid var(--c);border-radius:10px;margin:8px 0;padding:0 14px;background:#fff}
+.nw .rgn summary{font-size:19px;font-weight:bold;padding:13px 0;cursor:pointer}.nw .rgn i{font-style:normal;color:#555;font-size:16px;margin-left:4px}
+.nw .btn{display:block;width:100%;text-align:center;background:#1f5fbf;color:#fff!important;text-decoration:none!important;font-weight:bold;font-size:17px;border:2px solid #1f5fbf;border-radius:10px;padding:12px;margin:10px 0;cursor:pointer}
+.nw .btn.s{background:#fff;color:#1f5fbf!important}.nw .ft{font-size:14px;color:#555;background:#f7f7f7;border-radius:10px;padding:12px 14px;margin-top:24px}</style>"""
+
+# 휴대폰은 공유 창(카톡 등)을 열고, 안 되는 곳은 주소를 복사해요
+SHARE = """<button class="btn s" type="button" onclick="var b=this,u=location.href.split('#')[0].split('?')[0];if(navigator.share){navigator.share({title:document.title,url:u}).catch(function(){})}else if(navigator.clipboard){navigator.clipboard.writeText(u).then(function(){b.textContent='주소를 복사했어요. 카톡에 붙여 넣어 주세요'})}">일자리 찾는 분께 이 글 보내기</button>"""
 
 
 def main():
@@ -99,56 +157,43 @@ def main():
         print(f"소개함으로 기록 {len(new)}건")
         return
 
-    by_sido = defaultdict(list)
-    for j in new:
-        sidos = list(dict.fromkeys(s for s, _ in j["areas"])) or ["지역 원문 확인"]
-        for s in sidos:
-            by_sido[s].append(j)
-    order = [s for s in SIDO_ORDER if s in by_sido] + [s for s in by_sido if s not in SIDO_ORDER]
-
+    teachers = [j for j in new if is_teacher(j)]
+    general = [j for j in new if not is_teacher(j)]
+    order = [s for s in by_region(new) if s != "지역 원문 확인"]
     urgent = [j for j in jobs if (dday(j["end"], today) is not None and dday(j["end"], today) <= 2)]
-    et = Counter(j["etype"] for j in new)
-    head = f"{today.month}월 {today.day}일({WEEK[today.weekday()]}) 전국 공공기관 채용공고 새로 {len(new)}건"
-    # 검색에 걸리도록 제목에 많이 나온 고용형태를 붙여요 (앞부분 날짜는 중복 게시 확인에 쓰이니 그대로 둬요)
-    top_types = [k for k, _ in et.most_common() if k != "기타"][:3]
-    title = f"{today.month}월 {today.day}일({WEEK[today.weekday()]}) 전국 공공기관 채용공고 {len(new)}건" + (f": {', '.join(top_types)}" if top_types else "")
+
+    # 앞부분(날짜~건수)은 중복 게시 확인에 쓰이니 그대로 둬요
+    title = f"{today.month}월 {today.day}일({WEEK[today.weekday()]}) 전국 공공기관 채용공고 {len(new)}건"
+    roles = title_roles(general, teachers)
+    if roles:
+        title += f": {', '.join(roles)}"
     # 블로거 '검색 설명'은 150바이트(한글 약 50자)까지만 저장돼요
     desc = f"{today.month}월 {today.day}일 새로 올라온 전국 시군구청, 교육청, 공공기관 채용공고 {len(new)}건 지역별 정리."
-    labels = ["공공일자리", "오늘의 채용공고"] + [s for s in order if s != "지역 원문 확인"]  # 지역 라벨: 블로그 안 지역별 모아보기
-    multi = sum(len(by_sido[s]) for s in order) - len(new)
-    multi_note = (f'<br>※ 근무지가 여러 지역인 공고는 해당 지역마다 실어서, 지역별 건수를 더하면 {len(new) + multi}건으로 '
-                  f'새 공고 수({len(new)}건)보다 많아요.') if multi > 0 else ""
+    labels = ["공공일자리", "오늘의 채용공고"] + order  # 지역 라벨: 블로그 안 지역별 모아보기
 
-    parts = [STYLE + f"""<div style="font-size:17px;line-height:1.7;color:#222">
-<div style="{BOX};background:#f3f7fd">
- <b>{E(head)}</b><br>
- 시·군·구청, 교육청, 국가기관, 공공기관이 나라일터에 올린 채용공고 중 <b>지금 지원할 수 있는 공고</b>만 모았어요.<br>
- <span id="rlist">오늘 새 공고 (지역을 누르면 바로 이동):</span><br>
- <span class="chips">{''.join(f'<a href="#r{n}" style="background:{SIDO_COLOR.get(s, "#455a64")}">{E(s)} {len(by_sido[s])}</a>' for n, s in enumerate(order)) or '없음'}</span><br>
- 고용형태: {' · '.join(f'{E(k)} {v}' for k, v in et.most_common()) or '-'}{multi_note}<br>
- 전체 {data['count']}건을 지역·직종별로 찾으려면 → <a href="{SEARCH_URL}" target="_blank" rel="noopener"><b>공공일자리 검색 페이지</b></a>
-</div>
-<div style="{BOX};background:#fffbe6;font-size:15px">
- ⚠️ 급여, 근무시간, 자격요건, 제출서류는 기관마다 달라요. <b>지원 전에 꼭 '원문 공고 보기'로 확인</b>해 주세요.
- 이 글은 {E(data['updated'])} 기준 자동 정리본이라 그 뒤 기관이 바꾼 내용은 반영되지 않았을 수 있어요.
-</div>"""]
-    for n, s in enumerate(order):
-        c = SIDO_COLOR.get(s, "#455a64")
-        parts.append(f'<div style="--c:{c}"><h2 id="r{n}" class="rg">📍 {E(s)} <span>{len(by_sido[s])}건</span></h2>')
-        parts += [card(j, today) for j in sorted(by_sido[s], key=lambda j: j["end"] or "9999")]
-        parts.append('<p class="top"><a href="#rlist">▲ 지역 목록으로</a></p></div>')
-    if urgent:
-        uc = Counter(s for j in urgent for s in dict.fromkeys(a[0] for a in j["areas"]))
-        links = " · ".join(
-            f'<a href="{SEARCH_URL}?sido={quote(s)}&due=3" target="_blank" rel="noopener">{E(s)} {uc[s]}건</a>'
-            for s in SIDO_ORDER if s in uc)
-        parts.append(f'<h2 style="font-size:22px;border-left:6px solid #c62828;padding-left:10px;margin-top:28px">곧 마감되는 공고 (오늘~2일 안, 전국 {len(urgent)}건)</h2>'
-                     f'<div style="{BOX};font-size:17px">지역을 누르면 해당 지역의 마감 임박 공고만 볼 수 있어요.<br>{links}</div>')
-    parts.append(f"""<div style="{BOX};font-size:14px;color:#555;background:#f7f7f7">
- 출처: {E(data['source'])} · 공공데이터 이용허락범위 제한 없음<br>
- {BLOG_NAME}는 개인이 운영하는 정보 모음이며 인사혁신처·각 채용기관과 관련이 없어요.
- 공고의 정확한 내용과 접수는 반드시 해당 기관의 원문 공고를 따라 주세요.
-</div></div>""")
+    soon = sorted((j for j in general if j["end"]), key=lambda j: j["end"])[:5]
+    many = sorted((j for j in general if (headcount(j) or 0) >= 2), key=lambda j: -headcount(j))[:5]
+    parts = [STYLE + f"""<div class="nw">
+<div class="sum"><b>{today.month}월 {today.day}일 새 공고 {len(new)}건</b><br>일반 일자리 {len(general)}건 · 교사·강사 {len(teachers)}건<br>공고를 누르면 나라일터 원문이 열려요. 자격, 급여, 근무시간은 원문에서 확인하세요.</div>"""]
+
+    def section(name, body):
+        parts.append(f"<h2>{name}</h2>{body}")
+
+    # 공고가 적은 날은 같은 공고가 되풀이되지 않게 지역별 목록만 보여요
+    if len(general) > 10:
+        section("먼저 마감되는 일자리", "".join(row(j, today) for j in soon))
+        if many:
+            section("많이 뽑는 일자리", "".join(row(j, today) for j in many))
+    if general:
+        section(f"우리 지역 일자리 ({len(general)}건)", "<div>지역을 누르면 공고가 펼쳐져요.</div>" + regions_html(general, today))
+    if teachers:
+        section(f"교사·강사 ({len(teachers)}건)", regions_html(teachers, today))
+    parts.append(f"""<div style="margin-top:24px"><a class="btn" href="{SEARCH_URL}" target="_blank" rel="noopener">지금 지원할 수 있는 전체 {data['count']}건에서 찾기</a>
+<a class="btn s" href="{SEARCH_URL}?due=3" target="_blank" rel="noopener">3일 안에 마감되는 공고 보기</a>
+{SHARE}</div>
+<div class="ft">출처: {E(data['source'])} · 공공데이터 이용허락범위 제한 없음<br>
+{E(data['updated'])} 기준 자동 정리본이라 그 뒤 기관이 바꾼 내용은 빠져 있을 수 있어요. 근무지가 여러 곳인 공고는 지역마다 실었어요.<br>
+{BLOG_NAME}는 개인이 운영하는 정보 모음이며 인사혁신처·각 채용기관과 관련이 없어요. 정확한 내용과 접수는 반드시 원문 공고를 따라 주세요.</div></div>""")
 
     out = ROOT / "out"
     out.mkdir(exist_ok=True)
